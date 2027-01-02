@@ -1,0 +1,57 @@
+name: Recompute compatibility
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  recompute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install the independent recomputation environment
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-recompute.txt
+          python -m pip check
+      - name: Recompute D2-60 and cross-check paired statistics
+        run: |
+          python - <<'PY'
+          import json, random, runpy, statistics, sys
+          from pathlib import Path
+          import numpy as np
+          from scipy.stats import binomtest
+
+          results = Path("results")
+          before = {name: json.loads((results / name).read_text(encoding="utf-8"))
+                    for name in ("analysis.json", "exact.json", "tolerant.json", "flips.json")}
+          rows = runpy.run_path("analysis_d2.py")["rows"]
+          for name, expected in before.items():
+              assert json.loads((results / name).read_text(encoding="utf-8")) == expected, name
+
+          from stats import bootstrap_ci, exact_mcnemar
+          paired = np.array([[r["exact"], r["tolerant"]] for r in rows], dtype=int)
+          assert paired.shape == (60, 2)
+          assert paired.sum(axis=0).tolist() == [38, 54]
+          delta = np.diff(paired, axis=1).ravel().tolist()
+          wins, losses = delta.count(1), delta.count(-1)
+          assert (wins, losses) == (16, 0)
+          p, _ = exact_mcnemar(wins, losses)
+          assert abs(p - binomtest(wins, wins + losses).pvalue) < 1e-12
+
+          # Exercise the NumPy implementation against independent stdlib arithmetic.
+          ci = bootstrap_ci(delta, n_boot=400, seed=300)
+          rng = random.Random(300)
+          samples = sorted(statistics.fmean(rng.choices(delta, k=len(delta))) for _ in range(400))
+          assert ci["mean"] == round(statistics.fmean(delta), 6)
+          assert ci["ci_low"] == round(samples[9], 6)
+          assert ci["ci_high"] == round(samples[389], 6)
+          PY
