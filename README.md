@@ -1,14 +1,63 @@
 # paper_workflow_kb — Label Matcher Choice Moves Measured Accuracy in Short-Answer QA
 
-> A TMLR-grade stratified descriptive study with adjudication and a guard patch.
-> The central methodological finding: **the correctness label is part of the
-> measurement instrument** — which string matcher you choose moves the measured
-> accuracy and the calibration metrics that inherit it.
+[![CI](https://github.com/aidless/paper_workflow_kb/actions/workflows/static-checks.yml/badge.svg)](https://github.com/aidless/paper_workflow_kb/actions/workflows/static-checks.yml)
 
-**Status:** complete, submission-ready (manuscript under anonymous review; not yet
-publicly released). **License:** MIT (code) / CC-BY-4.0 (data, docs, pre-registration).
+**Verification status**
 
----
+The public checkout supports the offline checks below. Run recomputation in a disposable clone. Some scripts regenerate local results. Full field-by-field verification requires the external ledger verifier. The manuscript remains a draft.
+
+**License:** MIT (code) / CC-BY-4.0 (data, docs, pre-registration).
+
+LEDGER_CENSUS: n=84 verified=81 inconclusive=1 superseded=2 draft=0 blocked=0 other=0
+
+Negative and inconclusive rows stay in that table. C08 is inconclusive. C21 records isotonic regression whose cross-validated ECE did not improve. C71 records the v3.4 candidate as not adopted (`combined.adopt_v34` false). C33 and C45 are superseded history, not current conclusions.
+
+<!-- SEAL_DRIFT
+results/r30_boolq_seal.json n=100 n_exact=0 n_guard=55 n_flips=55 flip_rate=0.55 over_fire=0 n_miss=31 n_correct_reject=14 miss_rate=0.6889 miss_wilson95[0]=0.5434 miss_wilson95[1]=0.8047
+results/r30_boolq_gemma_seal.json n_scored=99 n_errors=1 n_exact=0 n_guard=45 n_flips=45 over_fire=0 n_miss=39 n_correct_reject=15 flip_rate_scored=0.4545 miss_rate=0.7222
+results/r32_enyesno_seal.json n=60 n_exact=15 exact_rate=0.25 n_guard=50 n_flips=35 over_fire=0 n_miss=0 n_correct_reject=10 overlap_with_r30_sample=0
+results/merged_1062.json n=1062 n_exact=830 n_guarded_adjudicated=922 n_flips=92
+results/r26_seal.json combined.miss_drop=2 combined.overfire_increase=0 combined.adopt_v34=false combined.total_over_fire=5
+results/isotonic.json strata.holdout-main.ECE_raw=0.205 strata.holdout-main.ECE_isotonic_cv5=0.2552 strata.cloud-new.ECE_raw=0.1692 strata.cloud-new.ECE_isotonic_cv5=0.1991
+-->
+
+## Offline path and live path
+
+Offline seals reread frozen answers. They do not call a model. From a fresh clone, with the system Python and no network install:
+
+```bash
+python3 scripts/check_ledger_census.py
+python3 scripts/check_seal_drift.py
+python3 scripts/r30_score_boolq.py
+python3 scripts/r30_seal_boolq.py
+python3 scripts/r30_seal_boolq_gemma.py
+python3 scripts/r32_seal_enyesno.py
+python3 scripts/seal_R25_numbers.py
+python3 scripts/seal_R26.py
+python3 scripts/seal_merged_hetero.py
+python3 scripts/run_acceptance_gates.py gates_offline.json
+```
+
+`gates_offline.json` lists the offline checks. CI (`.github/workflows/static-checks.yml`) runs that list, plus Python syntax and JSON parsing. It also runs `scripts/verify_claim_ledger.py` and requires exit 3 (`CANONICAL_NOT_FOUND`). Exit 3 is the honest miss, not a pass.
+
+Live collection is separate and will fail without a local ollama at `http://localhost:11434`:
+
+```bash
+python3 scripts/r30_collect_boolq.py          # qwen2:7b, not part of CI
+python3 scripts/r30_collect_boolq_gemma.py    # gemma3:4b
+python3 scripts/r32_collect_enyesno.py        # native Yes/No mapping
+```
+
+`requirements.txt` (numpy, scipy) is only for some numeric scripts. The commands above use the standard library.
+
+## Limits of offline verification
+
+`python3 scripts/run_acceptance_gates.py gates_config.json` is the author-worktree list of 10 checks. On a clone it fails: the ledger shell cannot see its canonical implementation, and `evidence_manifest.json` does not match this tree (54 listed paths are absent, and some present files already differed). Do not read that failure as a scientific result, and do not read a skipped check as a pass.
+
+`reports/ledger.md` is a stored verifier report. It is not re-run here. `STATE_SNAPSHOT.md` and `ROUND_R32_CLOSE.md` still quote the row total from the close of R32, which was before C83 and C84 were added.
+
+`analysis_d2.py` rewrites `results/analysis.json` and sibling files. It is not in the offline gate.
+
 
 ## What problem does this solve?
 
@@ -94,7 +143,7 @@ artifact* (a native-language mapping arm gives exact 15/60). These are all recor
 paper_workflow_kb/
 ├── paper/main.tex                # Manuscript (445 lines, TMLR style)
 ├── CLAIM_LEDGER.md               # Every claim → evidence file + field + status (85+ entries)
-├── evidence_manifest.json        # Hash-locked evidence manifest (590 files PASS)
+├── evidence_manifest.json        # Historical evidence manifest (see verification limits above)
 ├── evidence/                     # Raw adjudication, judge, collection records
 ├── results/                      # Sealed JSON results (the recompute targets)
 ├── scripts/                      # 183 analysis/collection/seal/audit scripts
@@ -106,70 +155,6 @@ paper_workflow_kb/
 └── PREREG_R*.md                  # Pre-registration documents (R18/R26/R28-R32)
 ```
 
-## Quick start
-
-```bash
-pip install -r requirements.txt     # numpy==2.5.2, scipy==1.18.1 (torch NOT required)
-
-# 1. Verify the claim ledger: every claim's number is traceable to an evidence file
-python3 scripts/verify_claim_ledger.py .
-
-# 2. Reconcile the evidence manifest (hash-locked provenance)
-python3 scripts/build_evidence_manifest.py . --verify evidence_manifest.json
-
-# 3. Full acceptance gate suite (config-driven, 10 gates)
-python3 scripts/run_acceptance_gates.py gates_config.json
-```
-
-## Reproduce every reported number
-
-Every number in the manuscript and README is registered in `CLAIM_LEDGER.md` with its
-evidence file + field and its "how to verify" recipe. The canonical recompute path:
-
-```bash
-# The ledger verifier is the single gate — it re-derives each claim's value from the
-# evidence file and fails on any mismatch (0 FAIL required):
-python3 scripts/verify_claim_ledger.py . --out reports/ledger.md
-
-# A dedicated recompute script reproduces the abstract's headline arithmetic
-# byte-for-byte (0.40 = 24/60, 43.3% = flip_rate, 0.25/0.65/0.6425/0.2425):
-python3 scripts/recompute_r18_arithmetic_20261013.py
-```
-
-Most aggregate results are produced by a named `scripts/*.py` (each `verify_claim_ledger.py`
-entry names the single script that recomputes it — e.g. `scripts/analyze_new60.py`,
-`scripts/analyze_powrep.py`, `scripts/seal_theorems.py`). The `--seal` flag on these
-scripts writes the result JSON; re-running it reproduces the file.
-
-> **Provenance discipline.** No number in the paper is written from memory. Each one
-> is either (a) a sealed JSON value in `results/` or `evidence/`, or (b) recomputed by
-> a named script. The manuscript build (main.pdf) is not part of the recompute gate —
-> the gate verifies the *numbers*, not the typesetting.
-
-## Tests
-
-The repo's "tests" are the acceptance gates and the self-contained audit scripts (there
-is no pytest suite — the study's artifacts are sealed JSON + verifier scripts). Run:
-
-```bash
-python3 scripts/run_acceptance_gates.py gates_config.json   # 10 gates
-python3 scripts/verify_claim_ledger.py .                     # claim-ledger 0 FAIL gate
-```
-
-> **Known working-tree state (honest):** the acceptance gates report **7/10 PASS** on
-> the current working tree. The 3 FAILs are pre-existing conditions from later
-> working-tree edits, not regressions introduced here:
-> - **manifest hash reconciliation** — hash mismatches on files edited after the
->   manifest was sealed (CLAIM_LEDGER.md, paper/main.tex, LITERATURE_REVIEW.md, etc.)
->   plus one missing `data_r26/triviaqa-rc.tar.gz`;
-> - **taint scan** — claim C85 references `results/merged_1062.json` which is present,
->   but the taint source `evidence/tainted.json` is absent so no taint is detected;
-> - **R25 recount seal** — `scripts/seal_R25_numbers.py` asserts against adjudication
->   records whose working-tree state differs from the sealed baseline.
-> These are **not** re-sealed or papered over: re-sealing the manifest would alter
-> research evidence. They are reported as-is. The claim-ledger gate (`verify_claim_ledger.py`)
-> passes (0 FAIL).
-
 ## Citation
 
 Not yet publicly released (anonymous review). Cite the manuscript draft:
@@ -180,7 +165,7 @@ Stratified Descriptive Study with Adjudication and a Guard Patch.* Manuscript dr
 
 **论文工作流层**（方法论主体）：
 
-- `CLAIM_LEDGER.md`：声明↔证据账本，82 条声明条目，每条绑定 evidence 文件与字段，状态分 draft / verified / inconclusive / blocked；负结果与 inconclusive 显式保留，不隐藏。
+- `CLAIM_LEDGER.md`：声明↔证据账本，84 条声明条目，每条绑定 evidence 文件与字段，状态分 draft / verified / inconclusive / blocked；负结果与 inconclusive 显式保留，不隐藏。
 - `STATE_SNAPSHOT.md`：研究状态快照（假设生命周期、实验史、反思）。
 - `PREREG_*.md`：8 份预注册（采样种子、提示词、gold 映射、判定规则先冻结，事后不改）。
 - `ROUND_*.md`：33 份轮次记录（R0–R33，个别轮号无独立文件），含诚实披露的负结果与未达标轮（如 R30 的 O2 双模型重评未过双侧 8 分线）。
@@ -283,7 +268,7 @@ data_boolq/            SuperGLUE BoolQ 官方包解包（val/train/test.jsonl）
 data_r26/              外部数据集来源与 SHA-256（档案本身不入仓）
 anc/                   按 CLAIM_LEDGER 指针逐字拷贝的伴随工件（见 anc/README.md）
 REVIEW_R1–R4/          外部审阅记录
-CLAIM_LEDGER.md        声明↔证据账本（82 条）
+CLAIM_LEDGER.md        声明↔证据账本（84 条）
 STATE_SNAPSHOT.md      研究状态快照
 PREREG_*.md            8 份预注册
 ROUND_*.md             33 份轮次记录
